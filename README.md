@@ -63,7 +63,7 @@ irm https://raw.githubusercontent.com/solanpro311/kick-multiview/main/install.ps
 Собрать exe самому (встроенный в Windows компилятор, ничего ставить не нужно):
 ```
 cd src
-C:\Windows\Microsoft.NET\Framework644.0.30319\csc.exe -codepage:65001 -optimize -target:winexe -out:..\KickMultiview.exe -win32icon:icon.ico -resource:..\index.html,index.html -r:System.Web.dll -r:System.Windows.Forms.dll -r:System.Drawing.dll Program.cs
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe -codepage:65001 -optimize -target:winexe -out:..\KickMultiview.exe -win32icon:icon.ico -resource:..\index.html,index.html -r:System.Web.dll -r:System.Windows.Forms.dll -r:System.Drawing.dll Program.cs
 ```
 
 **macOS / Linux:** скачай `index.html` и `server.py` в одну папку, запусти `python3 server.py` и открой http://127.0.0.1:8765/
