@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Kick Multiview</title>
+<style>
+  :root{--acc:#53fc18;--panel:rgba(16,16,16,.96);--line:#2c2c2c}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font:13px system-ui,Segoe UI,sans-serif;color:#eee}
+  body.idle,body.idle *{cursor:none!important}
+  body.idle .top,body.idle .bottom{opacity:0!important}
+
+  #grid{display:grid;width:100vw;height:100vh;gap:2px;background:#111;transition:none}
+  #grid.l-grid {grid-template:"a b" 1fr "c d" 1fr / 1fr 1fr}
+  #grid.l-focus{grid-template:"a b" 1fr "a c" 1fr "a d" 1.25fr / 2.4fr 1fr}
+  #grid.l-nochat{grid-template:"a b" 1fr "c c" 1fr / 1fr 1fr}
+  #grid.l-nochat .chat{display:none}
+  #grid.one{grid-template:"x" 1fr / 1fr}
+  #grid.one .cell:not(.big){position:absolute;width:0;height:0;overflow:hidden}
+  #grid.one .cell.big{grid-area:x!important}
+
+  .cell{position:relative;background:#000;min-width:0;min-height:0;overflow:hidden;outline:2px solid transparent;outline-offset:-2px;transition:outline-color .2s}
+  .cell.sound{outline-color:rgba(83,252,24,.55)}
+  .cell.dragover{outline-color:#fff}
+  .cell video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+  .cell iframe{width:100%;height:100%;border:0;display:block}
+  .msg{position:absolute;inset:0;display:grid;place-items:center;color:#888;font-size:15px;pointer-events:none;text-align:center;padding:10px}
+  .top,.bottom{position:absolute;left:0;right:0;display:flex;align-items:center;gap:6px;padding:6px 8px;opacity:0;transition:opacity .15s;z-index:2}
+  .top{top:0;background:linear-gradient(#000c,#0000);flex-wrap:wrap}
+  .bottom{bottom:0;background:linear-gradient(#0000,#000d)}
+  .cell:hover .top,.cell:hover .bottom{opacity:1}
+  .name{font-weight:700;cursor:grab;user-select:none;white-space:nowrap}
+  .name:active{cursor:grabbing}
+  .meta{color:#bbb;font-size:12px;white-space:nowrap}
+  .meta b{color:var(--acc);font-weight:600}
+  .title{flex-basis:100%;color:#ddd;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;order:9}
+  .sp{flex:1}
+  input[type=text],select,button{background:rgba(20,20,20,.88);color:#eee;border:1px solid #444;border-radius:5px;padding:3px 7px;font:inherit}
+  input[type=text]{width:140px}
+  button{cursor:pointer;min-width:28px}
+  button:hover,select:hover{border-color:#777}
+  button.on{background:var(--acc);color:#000;border-color:var(--acc)}
+  input[type=range]{width:150px;accent-color:var(--acc);cursor:pointer}
+  .vol{width:36px;text-align:right;font-variant-numeric:tabular-nums;color:#ccc}
+  .chat .top{justify-content:flex-end}
+
+  /* верхняя панель-кнопки (появляется у верхнего края) */
+  #dock{position:fixed;top:0;left:50%;transform:translate(-50%,-100%);display:flex;gap:6px;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;z-index:8;transition:transform .15s}
+  #dock.show{transform:translate(-50%,0)}
+  #hot{position:fixed;top:0;left:25%;right:25%;height:8px;z-index:7}
+
+  #tip{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:var(--acc);color:#000;padding:7px 14px;border-radius:8px;font-weight:600;z-index:9;cursor:pointer;display:none}
+  #osd{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.75);padding:10px 18px;border-radius:10px;font-size:18px;font-weight:600;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
+  #osd.show{opacity:1}
+
+  /* избранное */
+  #pill{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:9;background:rgba(16,16,16,.85);border:1px solid var(--line);border-radius:999px;padding:4px 12px;cursor:pointer;font-weight:600;transition:opacity .15s;white-space:nowrap}
+  #pill:hover{border-color:var(--acc)}
+  #pill b{color:var(--acc)}
+  body.idle #pill{opacity:0}
+  #fav{position:fixed;top:0;left:50%;width:440px;max-width:calc(100vw - 32px);max-height:75vh;background:var(--panel);border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;z-index:10;transform:translate(-50%,-105%);transition:transform .18s;display:flex;flex-direction:column;box-shadow:0 10px 40px #000a}
+  #fav.show{transform:translate(-50%,0)}
+  .fi .s{max-width:260px}
+  #fav header{display:flex;align-items:center;gap:8px;padding:12px;border-bottom:1px solid var(--line);font-weight:700;font-size:15px}
+  #fav .add{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  #fav .add input{flex:1;width:auto}
+  #favlist{overflow:auto;flex:1}
+  .fi{display:grid;grid-template-columns:38px 1fr auto;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #1e1e1e}
+  .fi img{width:38px;height:38px;border-radius:50%;object-fit:cover;background:#222}
+  .fi.off{opacity:.5}
+  .fi .n{font-weight:700}
+  .fi .s{font-size:12px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+  .fi .s b{color:var(--acc)}
+  .fi .acts{display:flex;gap:3px}
+  .fi .acts button{min-width:24px;padding:2px 6px}
+
+  /* помощь */
+  #help{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.6);z-index:11}
+  #help.show{display:grid}
+  #help .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 24px;max-width:520px;line-height:1.7}
+  #help h3{margin:0 0 8px}
+  kbd{background:#2a2a2a;border:1px solid #444;border-bottom-width:2px;border-radius:4px;padding:0 6px;font:12px monospace}
+</style>
+</head>
+<body>
+<div id="grid" class="l-grid"></div>
+<div id="hot"></div>
+<div id="dock">
+  <button data-l="grid" title="Сетка 2×2">▦ Сетка</button>
+  <button data-l="focus" title="Главный стрим крупно">◧ Главный</button>
+  <button data-l="nochat" title="Без чата">▤ Без чата</button>
+  <button id="bfav" title="Стримеры (S)">▾ Стримеры</button>
+  <button id="bmute" title="Выключить/вернуть весь звук (M)">🔇 Все</button>
+  <button id="bfs" title="Полный экран (F), выход — Esc">⛶</button>
+  <button id="breset" title="Вернуть вид по умолчанию">↺ Сброс</button>
+  <button id="bhelp" title="Горячие клавиши (?)">?</button>
+</div>
+<div id="tip">Кликни сюда, чтобы включить звук</div>
+<div id="osd"></div>
+
+<div id="pill" title="Стримеры (S)">▾ Стримеры</div>
+<aside id="fav">
+  <header>Стримеры <span class="meta" id="favcount"></span><span class="sp"></span><button id="favclose">✕</button></header>
+  <div class="add"><input type="text" id="favin" placeholder="ник или kick.com/ник"><button id="favadd">Добавить</button></div>
+  <div id="favlist"></div>
+</aside>
+
+<div id="help"><div class="box">
+  <h3>Горячие клавиши</h3>
+  <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — звук только с этого стрима (соло)<br>
+  <kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>3</kbd> — вкл/выкл звук стрима, не трогая остальные<br>
+  <kbd>↑</kbd> <kbd>↓</kbd> или колёсико — громкость квадрата под мышкой<br>
+  <kbd>M</kbd> — выключить / вернуть весь звук<br>
+  <kbd>G</kbd> — сменить раскладку &nbsp; <kbd>C</kbd> — чат вкл/выкл<br>
+  <kbd>S</kbd> — список стримеров &nbsp; <kbd>R</kbd> — перезапустить поток под мышкой<br>
+  <kbd>F</kbd> — полный экран, <kbd>Esc</kbd> — выход<br>
+  Двойной клик по видео — развернуть / вернуть сетку<br>
+  Перетащи <b>ник</b> одного квадрата на другой — поменяются местами<br>
+  Подведи мышь к верхнему краю — панель с раскладками<br>
+  <span style="color:#999">Клавиши не работают, пока курсор в чате: кликни по любому видео.</span>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.17/hls.min.js"></script>
+<script>
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const clean = v => { v = (v || "").trim(); const m = v.match(/kick\.com\/(?:popout\/)?([A-Za-z0-9_-]+)/i); return (m ? m[1] : v).replace(/[^A-Za-z0-9_-]/g, "").toLowerCase(); };
+const $ = s => document.querySelector(s);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+
+// ---------- состояние ----------
+const DEFAULT = ["gladvalakaspwnz", "vjlinktopgamer", "ozon689games3"];
+// /?reset — сброс вида по умолчанию (каналы, раскладка, громкость, качество)
+if (new URLSearchParams(location.search).has("reset")) {
+  try { Object.keys(localStorage).filter(k => k.startsWith("mv_")).forEach(k => localStorage.removeItem(k)); } catch {}
+  history.replaceState(null, "", location.pathname);
+}
+const parts = decodeURIComponent(location.hash.slice(1)).split(",").map(s => s.trim()).filter(Boolean);
+let videos = parts.filter(p => !p.startsWith("chat:")).map(clean).slice(0, 3);
+if (!videos.length) videos = store.get("mv_videos", DEFAULT.slice());
+while (videos.length < 3) videos.push("");
+let chat = (parts.find(p => p.startsWith("chat:")) || "").slice(5) || store.get("mv_chat", "") || videos.find(Boolean) || "";
+let layout = store.get("mv_layout", "grid");
+let order = store.get("mv_order", [0, 1, 2]);           // order[pos] = индекс плеера; pos 0 = область a (главная)
+if (!(Array.isArray(order) && order.length === 3 && [0,1,2].every(i => order.includes(i)))) order = [0, 1, 2];
+// участники NASRAL 2026, которые стримят на Kick (nasral.pro/vote2026)
+const NASRAL_KICK = ["maddyson", "gladvalakaspwnz", "ozon689games3", "vjlinktopgamer"];
+let favs = store.get("mv_favs", null) || NASRAL_KICK.slice();
+let allMuted = false;
+
+const grid = $("#grid"), tip = $("#tip");
+function save() {
+  history.replaceState(null, "", "#" + [...videos, chat ? "chat:" + chat : ""].filter(Boolean).join(","));
+  store.set("mv_videos", videos); store.set("mv_chat", chat); store.set("mv_layout", layout); store.set("mv_order", order);
+}
+let osdT;
+function osd(t) { const o = $("#osd"); o.textContent = t; o.classList.add("show"); clearTimeout(osdT); osdT = setTimeout(() => o.classList.remove("show"), 900); }
+
+// ---------- данные Kick ----------
+async function channelInfo(slug) {
+  try { const r = await fetch("https://kick.com/api/v2/channels/" + slug); if (r.ok) return await r.json(); } catch {}
+  const r = await fetch("/channel?s=" + encodeURIComponent(slug)); if (!r.ok) throw new Error("канал " + r.status); return r.json();
+}
+function uptime(start) {
+  if (!start) return "";
+  const t = Date.parse(start.replace(" ", "T") + (start.endsWith("Z") ? "" : "Z"));
+  if (isNaN(t)) return "";
+  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
+}
+const fmtN = n => n == null ? "" : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "K" : String(n);
+
+// ---------- раскладки ----------
+const LAYOUTS = ["grid", "focus", "nochat"];
+const LNAMES = { grid: "Сетка 2×2", focus: "Главный крупно", nochat: "Без чата" };
+function applyLayout() {
+  grid.className = "l-" + layout + (grid.classList.contains("one") ? " one" : "");
+  order.forEach((pi, pos) => players[pi] && (players[pi].cell.style.gridArea = "abc"[pos]));
+  document.querySelectorAll("#dock [data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === layout));
+  save();
+}
+function setLayout(l) { layout = l; grid.classList.remove("one"); document.querySelectorAll(".cell").forEach(c => c.classList.remove("big")); applyLayout(); osd(LNAMES[l]); }
+function makeMain(pi) { const pos = order.indexOf(pi); [order[0], order[pos]] = [order[pos], order[0]]; applyLayout(); }
+function swapPlayers(a, b) { const pa = order.indexOf(a), pb = order.indexOf(b); [order[pa], order[pb]] = [order[pb], order[pa]]; applyLayout(); }
+function toggleBig(cell) {
+  const on = !cell.classList.contains("big");
+  document.querySelectorAll(".cell").forEach(c => c.classList.remove("big"));
+  grid.classList.toggle("one", on); if (on) cell.classList.add("big");
+}
+
+// ---------- полный экран ----------
+function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+
+// ---------- плееры ----------
+const players = [];
+let soundBlocked = false;
+let hovered = null;
+
+function makePlayer(i) {
+  const cell = el("div", "cell"); cell.dataset.p = i;
+  const video = el("video"); video.playsInline = true; video.autoplay = true;
+  const msg = el("div", "msg");
+
+  const top = el("div", "top");
+  const name = el("span", "name"); name.draggable = true; name.title = "Перетащи на другой квадрат, чтобы поменять местами";
+  const meta = el("span", "meta");
+  const title = el("div", "title");
+  const inp = el("input"); inp.type = "text"; inp.placeholder = "канал на Kick";
+  const bMain = el("button", "", "◧"); bMain.title = "Сделать главным (в раскладке «Главный»)";
+  const bBig = el("button", "", "⤢"); bBig.title = "Развернуть / вернуть сетку (двойной клик)";
+  top.append(name, meta, el("span", "sp"), inp, bMain, bBig, title);
+
+  const bottom = el("div", "bottom");
+  const mute = el("button");
+  const solo = el("button", "", "🎧"); solo.title = "Соло: звук только отсюда (клавиша " + (i + 1) + ")";
+  const range = el("input"); range.type = "range"; range.min = 0; range.max = 100;
+  const pct = el("span", "vol");
+  const qual = el("select"); qual.title = "Качество";
+  const reload = el("button", "", "⟳"); reload.title = "Перезапустить поток / догнать эфир (R)";
+  bottom.append(mute, range, pct, solo, el("span", "sp"), qual, reload);
+
+  cell.append(video, msg, top, bottom); grid.append(cell);
+
+  const p = { i, cell, video, hls: null, slug: "", timer: null, info: null };
+  p.vol = store.get("mv_vol_" + i, i === 0 ? 60 : 30);
+  p.muted = store.get("mv_mute_" + i, i !== 0);
+
+  p.applyVolume = function () {
+    video.volume = p.vol / 100;
+    const silent = p.muted || p.vol === 0;
+    video.muted = silent || soundBlocked || allMuted;
+    range.value = p.vol; pct.textContent = p.vol + "%";
+    mute.textContent = silent ? "🔇" : p.vol < 50 ? "🔉" : "🔊";
+    range.style.opacity = silent ? .45 : 1;
+    cell.classList.toggle("sound", !video.muted);
+    store.set("mv_vol_" + i, p.vol); store.set("mv_mute_" + i, p.muted);
+  };
+  p.setVol = v => { p.vol = Math.max(0, Math.min(100, Math.round(v))); if (p.vol > 0) p.muted = false; allMuted = false; p.applyVolume(); updMuteAll(); };
+  p.toggleMute = () => { if (p.vol === 0) { p.vol = 50; p.muted = false; } else p.muted = !p.muted; allMuted = false; p.applyVolume(); updMuteAll(); };
+
+  range.oninput = () => p.setVol(+range.value);
+  mute.onclick = p.toggleMute;
+  solo.onclick = () => soloPlayer(i);
+  cell.addEventListener("wheel", e => { e.preventDefault(); p.setVol(p.vol + (e.deltaY < 0 ? 5 : -5)); osd(name.textContent + ": " + p.vol + "%"); }, { passive: false });
+  cell.addEventListener("mouseenter", () => hovered = p);
+  video.addEventListener("dblclick", () => toggleBig(cell));
+  bBig.onclick = () => toggleBig(cell);
+  bMain.onclick = () => { makeMain(i); if (layout !== "focus") setLayout("focus"); };
+
+  // перетаскивание
+  name.addEventListener("dragstart", e => { e.dataTransfer.setData("text/mv", String(i)); });
+  cell.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("text/mv")) { e.preventDefault(); cell.classList.add("dragover"); } });
+  cell.addEventListener("dragleave", () => cell.classList.remove("dragover"));
+  cell.addEventListener("drop", e => {
+    cell.classList.remove("dragover");
+    const from = e.dataTransfer.getData("text/mv");
+    const slug = e.dataTransfer.getData("text/fav");
+    if (from !== "" && +from !== i) { e.preventDefault(); swapPlayers(+from, i); }
+    else if (slug) { e.preventDefault(); setChannel(i, slug); }
+  });
+  cell.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("text/fav")) { e.preventDefault(); cell.classList.add("dragover"); } });
+
+  // качество
+  qual.onchange = () => { if (p.hls) { p.hls.currentLevel = +qual.value; store.set("mv_q_" + i, +qual.value); } };
+  function fillQual() {
+    const lv = p.hls ? p.hls.levels : [];
+    const want = store.get("mv_q_" + i, -1);
+    qual.innerHTML = '<option value="-1">Авто</option>' + lv.map((l, k) => `<option value="${k}">${l.height ? l.height + "p" : (l.name || k)}${l.frameRate > 50 ? "60" : ""}</option>`).join("");
+    if (want >= 0 && want < lv.length) { qual.value = want; p.hls.currentLevel = want; } else qual.value = -1;
+  }
+
+  function showInfo() {
+    const ch = p.info; if (!ch) return;
+    name.textContent = (ch.user && ch.user.username) || p.slug;
+    const ls = ch.livestream;
+    meta.innerHTML = ls ? `<b>●</b> ${fmtN(ls.viewer_count)} · ${uptime(ls.start_time)}` : "оффлайн";
+    title.textContent = ls ? (ls.session_title || "") + (ls.categories && ls.categories[0] ? " — " + ls.categories[0].name : "") : "";
+  }
+  p.refreshInfo = async () => { if (!p.slug) return; try { p.info = await channelInfo(p.slug); showInfo(); return p.info; } catch {} };
+
+  async function start() {
+    clearTimeout(p.timer);
+    if (p.hls) { p.hls.destroy(); p.hls = null; }
+    video.removeAttribute("src"); video.load();
+    p.slug = videos[i]; inp.value = p.slug; name.textContent = p.slug || "—"; meta.textContent = ""; title.textContent = "";
+    qual.innerHTML = '<option value="-1">Авто</option>';
+    if (!p.slug) { msg.textContent = "Наведи мышь и впиши канал или выбери в списке «Стримеры» сверху"; return; }
+    msg.textContent = "Загрузка…";
+    try {
+      const ch = await p.refreshInfo();
+      if (!ch) throw new Error("нет ответа");
+      if (!ch.livestream || !ch.playback_url) { msg.textContent = name.textContent + " — оффлайн. Проверяю раз в минуту"; p.timer = setTimeout(start, 60000); return; }
+      const src = "/master?u=" + encodeURIComponent(ch.playback_url);
+      const hls = new Hls({
+        lowLatencyMode: true, capLevelToPlayerSize: true, backBufferLength: 30,
+        liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 8, maxLiveSyncPlaybackRate: 1.5,
+      });
+      p.hls = hls;
+      hls.on(Hls.Events.MANIFEST_PARSED, fillQual);
+      hls.on(Hls.Events.ERROR, (_, d) => {
+        if (!d.fatal) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        else { msg.textContent = "Поток прервался, переподключаюсь…"; p.timer = setTimeout(start, 5000); }
+      });
+      hls.loadSource(src); hls.attachMedia(video);
+      p.applyVolume();
+      video.onplaying = () => { msg.textContent = ""; };
+      try { await video.play(); }
+      catch { soundBlocked = true; players.forEach(x => x.applyVolume()); tip.style.display = "block"; video.play().catch(() => {}); }
+    } catch (e) { msg.textContent = "Не удалось загрузить " + p.slug + " (" + e.message + "), повтор через 30 с"; p.timer = setTimeout(start, 30000); }
+  }
+  p.start = start;
+  inp.onkeydown = e => { if (e.key === "Enter") setChannel(i, inp.value); };
+  reload.onclick = start;
+  p.applyVolume();
+  return p;
+}
+
+function setChannel(i, v) {
+  videos[i] = clean(v); save(); players[i].start(); fillChatSelect();
+  if (!chat && videos[i]) setChat(videos[i]);
+}
+function soloPlayer(i) {
+  allMuted = false;
+  players.forEach(p => { if (p.i === i) { p.muted = false; if (p.vol === 0) p.vol = 60; } else p.muted = true; p.applyVolume(); });
+  updMuteAll(); osd("🎧 " + (players[i].info?.user?.username || videos[i] || i + 1));
+}
+function updMuteAll() { $("#bmute").classList.toggle("on", allMuted); }
+function muteAll() { allMuted = !allMuted; players.forEach(p => p.applyVolume()); updMuteAll(); osd(allMuted ? "🔇 Весь звук выключен" : "🔊 Звук вернул"); }
+
+tip.onclick = () => { soundBlocked = false; tip.style.display = "none"; players.forEach(p => { p.applyVolume(); p.video.play().catch(() => {}); }); };
+document.addEventListener("pointerdown", () => { if (soundBlocked) tip.onclick(); });
+
+// ---------- чат ----------
+let chatSel, chatFrame;
+function fillChatSelect() {
+  const opts = [...new Set(videos.filter(Boolean).concat(chat ? [chat] : []))];
+  chatSel.innerHTML = opts.map(c => `<option value="${c}"${c === chat ? " selected" : ""}>чат ${c}</option>`).join("");
+}
+function setChat(c) { chat = c; save(); chatFrame.src = chat ? "https://kick.com/popout/" + chat + "/chat" : "about:blank"; fillChatSelect(); }
+
+// ---------- избранное ----------
+const favInfo = {};
+function saveFavs() { store.set("mv_favs", favs); }
+function renderFavs() {
+  const list = $("#favlist"); list.innerHTML = "";
+  const sorted = favs.slice().sort((a, b) => {
+    const la = favInfo[a]?.livestream, lb = favInfo[b]?.livestream;
+    if (!!la !== !!lb) return la ? -1 : 1;
+    return (lb?.viewer_count || 0) - (la?.viewer_count || 0);
+  });
+  for (const s of sorted) {
+    const ch = favInfo[s], ls = ch?.livestream;
+    const row = el("div", "fi" + (ls ? "" : " off")); row.draggable = true;
+    row.addEventListener("dragstart", e => e.dataTransfer.setData("text/fav", s));
+    const img = el("img"); img.alt = ""; if (ch?.user?.profile_pic) img.src = ch.user.profile_pic;
+    const mid = el("div");
+    mid.append(el("div", "n", ch?.user?.username || s));
+    const st = el("div", "s"); st.innerHTML = ch ? (ls ? `<b>● ${fmtN(ls.viewer_count)}</b> · ${uptime(ls.start_time)} · ` : "оффлайн") : "…";
+    if (ls) st.append(document.createTextNode(ls.session_title || "")); st.title = ls?.session_title || "";
+    mid.append(st);
+    const acts = el("div", "acts");
+    [0, 1, 2].forEach(k => { const b = el("button", "", String(k + 1)); b.title = "Поставить в квадрат " + (k + 1); b.onclick = () => setChannel(k, s); acts.append(b); });
+    const bc = el("button", "", "💬"); bc.title = "Открыть его чат"; bc.onclick = () => setChat(s); acts.append(bc);
+    const bx = el("button", "", "✕"); bx.title = "Убрать из избранного"; bx.onclick = () => { favs = favs.filter(x => x !== s); saveFavs(); renderFavs(); }; acts.append(bx);
+    row.append(img, mid, acts); list.append(row);
+  }
+  if (!favs.length) list.append(el("div", "msg", "Пусто. Добавь каналы сверху."));
+  const live = favs.filter(s => favInfo[s]?.livestream).length;
+  $("#favcount").textContent = live + " из " + favs.length + " в эфире";
+  $("#pill").innerHTML = `▾ Стримеры · <b>● ${live}</b> в эфире`;
+}
+async function refreshFavs() {
+  await Promise.all(favs.map(async s => { try { favInfo[s] = await channelInfo(s); } catch {} }));
+  renderFavs();
+}
+function addFav() { const s = clean($("#favin").value); if (s && !favs.includes(s)) { favs.push(s); saveFavs(); refreshFavs(); } $("#favin").value = ""; }
+$("#favadd").onclick = addFav;
+$("#favin").onkeydown = e => { if (e.key === "Enter") addFav(); };
+function toggleFav(show) { const f = $("#fav"); show = show ?? !f.classList.contains("show"); f.classList.toggle("show", show); $("#bfav").classList.toggle("on", show); if (show) refreshFavs(); }
+$("#bfav").onclick = () => toggleFav(); $("#favclose").onclick = () => toggleFav(false);
+$("#pill").onclick = () => toggleFav();
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#fav,#pill,#bfav")) toggleFav(false); });
+
+// ---------- панель сверху ----------
+const dock = $("#dock");
+$("#hot").addEventListener("mouseenter", () => dock.classList.add("show"));
+dock.addEventListener("mouseleave", () => dock.classList.remove("show"));
+document.querySelectorAll("#dock [data-l]").forEach(b => b.onclick = () => setLayout(b.dataset.l));
+$("#bmute").onclick = muteAll; $("#bfs").onclick = toggleFullscreen;
+$("#breset").onclick = () => { location.href = location.pathname + "?reset"; };
+$("#bhelp").onclick = () => $("#help").classList.toggle("show");
+$("#help").onclick = () => $("#help").classList.remove("show");
+
+// ---------- клавиши ----------
+const KEYMAP = { "а": "f", "ь": "m", "п": "g", "с": "c", "ы": "s", "к": "r" };   // русская раскладка
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.ctrlKey || e.altKey || e.metaKey) return;
+  const k = KEYMAP[e.key.toLowerCase()] || e.key.toLowerCase();
+  const digit = /^Digit[1-3]$/.test(e.code) ? +e.code.slice(5) - 1 : -1;
+  if (digit >= 0) { e.shiftKey ? (players[digit].toggleMute(), osd((players[digit].muted ? "🔇 " : "🔊 ") + (videos[digit] || ""))) : soloPlayer(digit); return; }
+  const target = hovered || players.find(p => !p.video.muted) || players[0];
+  switch (k) {
+    case "f": case "f11": e.preventDefault(); toggleFullscreen(); break;
+    case "m": muteAll(); break;
+    case "g": setLayout(LAYOUTS[(LAYOUTS.indexOf(layout) + 1) % LAYOUTS.length]); break;
+    case "c": setLayout(layout === "nochat" ? "grid" : "nochat"); break;
+    case "s": toggleFav(); break;
+    case "r": target.start(); osd("⟳ " + (target.slug || "")); break;
+    case "arrowup": case "arrowdown": e.preventDefault(); target.setVol(target.vol + (k === "arrowup" ? 5 : -5)); osd((target.info?.user?.username || target.slug) + ": " + target.vol + "%"); break;
+    case "?": case "/": case ",": $("#help").classList.toggle("show"); break;
+    case "escape": $("#help").classList.remove("show"); toggleFav(false); break;
+  }
+});
+
+// ---------- автоскрытие курсора ----------
+let idleT;
+function wake() { document.body.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add("idle"), 2500); }
+document.addEventListener("mousemove", wake); wake();
+
+// ---------- сборка ----------
+videos.forEach((_, i) => players.push(makePlayer(i)));
+{
+  const cell = el("div", "cell chat"); cell.style.gridArea = "d";
+  chatFrame = el("iframe");
+  const top = el("div", "top");
+  chatSel = el("select");
+  chatSel.onchange = () => setChat(chatSel.value);
+  const bx = el("button", "", "✕"); bx.title = "Скрыть чат (C)"; bx.onclick = () => setLayout("nochat");
+  top.append(chatSel, bx);
+  cell.append(chatFrame, top); grid.append(cell);
+  setChat(chat);
+}
+applyLayout();
+players.forEach(p => p.start());
+setInterval(() => players.forEach(p => p.hls && p.refreshInfo()), 60000);       // зрители/время/название
+refreshFavs(); setInterval(refreshFavs, 60000);
+</script>
+</body>
+</html>
